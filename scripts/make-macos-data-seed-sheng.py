@@ -290,7 +290,7 @@ BRINGUP_SCRIPT = r"""#!/bin/sh
 exec >>/private/var/log/unixnu-bringup.log 2>&1
 echo "unixnu bringup $(date)"
 /usr/bin/pmset -a sleep 0 displaysleep 0 disksleep 0 powernap 0 disablesleep 1
-/bin/ps -axo comm | /usr/bin/grep -q caffeinate || /usr/bin/caffeinate -dims &
+# Keep-awake is held by com.unixnu.keepawake (KeepAlive caffeinate -dims).
 /usr/sbin/sysadminctl -screenLock off -password password 2>/dev/null || :
 /usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUserScreenLocked -bool false
 /usr/bin/defaults delete /Library/Preferences/com.apple.loginwindow DisableFDEAutoLogin 2>/dev/null || :
@@ -313,6 +313,9 @@ HOME_DIR=/Users/unixnu
 /usr/sbin/systemsetup -setnetworktimeserver time.apple.com >/dev/null 2>&1 || :
 /usr/sbin/systemsetup -setusingnetworktime on >/dev/null 2>&1 || :
 /bin/echo "ssh remote login configured"
+# Wake the display wrangler and refresh brightness once WindowServer is up.
+/bin/sleep 6
+/usr/bin/osascript -l JavaScript -e 'ObjC.import("IOKit"); ObjC.import("CoreFoundation"); var w=$.IOServiceGetMatchingService(0,$.IOServiceNameMatching("IODisplayWrangler")); if(w){$.IORegistryEntrySetCFProperty(w,$.CFStringCreateWithCString(null,"Activity",0x08000100),2);} var s=$.IOServiceGetMatchingService(0,$.IOServiceNameMatching("AppleARMBacklight")); if(s){$.IORegistryEntrySetCFProperty(s,$.CFStringCreateWithCString(null,"brightness",0x08000100),1600);}' 2>/dev/null || :
 echo "unixnu bringup done"
 """
 
