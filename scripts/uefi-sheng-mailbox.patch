@@ -1,0 +1,144 @@
+diff --git a/BootShim/BootShim.S b/BootShim/BootShim.S
+index 5a41cc1c..ced3aa8c 100644
+--- a/BootShim/BootShim.S
++++ b/BootShim/BootShim.S
+@@ -17,6 +17,7 @@ _StackSize:
+ #endif
+ 
+ _Start:
++  mov   x11, x1          /* Save _Payload (source FD base) */
+   mov   x4, x1
+   ldr   x5, =FD_BASE
+   cmp   x4, x5
+@@ -31,6 +32,38 @@ _CopyLoop:
+   ldr   x5, =FD_BASE
+ 
+ _Entry:
++  /* Record optional embedded UNXNFAT1 payload right after SILICIUM_UEFI.fd
++     into the 24-byte mailbox at 0xA70FF000 (inside FD Reserved). */
++  ldr   x12, =0xA70FF000
++  mov   x13, xzr
++  str   x13, [x12]
++  str   x13, [x12, #8]
++  str   x13, [x12, #16]
++  ldr   x14, =FD_SIZE
++  add   x14, x11, x14
++  ldr   x15, [x14]
++  ldr   x16, =0x315441464E584E55  /* "UNXNFAT1" */
++  cmp   x15, x16
++  b.ne  _NoEmbeddedRd
++  ldr   w17, [x14, #20]           /* chunk count */
++  cbz   w17, _NoEmbeddedRd
++  cmp   w17, #1024
++  b.hi  _NoEmbeddedRd
++  sub   w17, w17, #1
++  add   x15, x14, #24
++  add   x15, x15, x17, lsl #3
++  ldr   w16, [x15]                /* last chunk offset */
++  ldr   w17, [x15, #4]            /* last chunk length */
++  add   x16, x16, x17
++  add   x16, x16, #4095
++  bic   x16, x16, #4095
++  ldr   x15, =0x314B44524E584E55  /* "UNXNRDK1" */
++  str   x15, [x12]
++  str   x14, [x12, #8]
++  str   x16, [x12, #16]
++_NoEmbeddedRd:
++  dc    cvac, x12
++  dsb   sy
+   /* Publish the copied instructions before executing them. */
+   dsb   sy
+   mrs   x9, ctr_el0
+diff --git a/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c b/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c
+index 84429d8a..df7e3b79 100644
+--- a/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c
++++ b/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c
+@@ -226,21 +226,38 @@ ShengFreeDescriptor (VOID)
+   return Result;
+ }
+ 
++#ifndef SHENG_RD_MAILBOX_ADDR
++#define SHENG_RD_MAILBOX_ADDR 0xA70FF000ULL
++#endif
++
+ STATIC BOOLEAN
+ ShengInitrd (CONST VOID *Fdt, SHENG_RAM_RANGE *Range)
+ {
++#if SHENG_RD_MAILBOX_ADDR != 0
++  CONST UINT64 *Mailbox = (CONST UINT64 *)(UINTN)SHENG_RD_MAILBOX_ADDR;
++  if (Mailbox[0] == 0x314B44524E584E55ULL && Mailbox[1] != 0 && Mailbox[2] >= 24 &&
++      Mailbox[2] <= (256ULL * 1024 * 1024) && Mailbox[1] <= MAX_UINT64 - Mailbox[2] &&
++      *(CONST UINT64 *)(UINTN)Mailbox[1] == 0x315441464E584E55ULL) {
++    Range->Base = Mailbox[1];
++    Range->End = Mailbox[1] + Mailbox[2];
++    return Range->Base < Range->End && Range->End <= MAX_UINT64 - SHENG_PAGE_MASK;
++  }
++#endif
+   INT32 Chosen = FdtPathOffset (Fdt, "/chosen");
+-  INT32 StartLength, EndLength;
+-  if (Chosen < 0) { return FALSE; }
+-  CONST VOID *Start = FdtGetProp (Fdt, Chosen, "linux,initrd-start", &StartLength);
+-  CONST VOID *End = FdtGetProp (Fdt, Chosen, "linux,initrd-end", &EndLength);
+-  if (Start == NULL || End == NULL || (StartLength != 4 && StartLength != 8) ||
+-      (EndLength != 4 && EndLength != 8)) { return FALSE; }
+-  Range->Base = StartLength == 4 ? Fdt32ToCpu (ReadUnaligned32 (Start)) :
+-    Fdt64ToCpu (ReadUnaligned64 (Start));
+-  Range->End = EndLength == 4 ? Fdt32ToCpu (ReadUnaligned32 (End)) :
+-    Fdt64ToCpu (ReadUnaligned64 (End));
+-  return Range->Base < Range->End && Range->End <= MAX_UINT64 - SHENG_PAGE_MASK;
++  if (Chosen >= 0) {
++    INT32 StartLength, EndLength;
++    CONST VOID *Start = FdtGetProp (Fdt, Chosen, "linux,initrd-start", &StartLength);
++    CONST VOID *End = FdtGetProp (Fdt, Chosen, "linux,initrd-end", &EndLength);
++    if (Start != NULL && End != NULL && (StartLength == 4 || StartLength == 8) &&
++        (EndLength == 4 || EndLength == 8)) {
++      Range->Base = StartLength == 4 ? Fdt32ToCpu (ReadUnaligned32 (Start)) :
++        Fdt64ToCpu (ReadUnaligned64 (Start));
++      Range->End = EndLength == 4 ? Fdt32ToCpu (ReadUnaligned32 (End)) :
++        Fdt64ToCpu (ReadUnaligned64 (End));
++      return Range->Base < Range->End && Range->End <= MAX_UINT64 - SHENG_PAGE_MASK;
++    }
++  }
++  return FALSE;
+ }
+ 
+ 
+diff --git a/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/Test/test_memory_map.py b/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/Test/test_memory_map.py
+index 57655222..b42e21f6 100644
+--- a/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/Test/test_memory_map.py
++++ b/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/Test/test_memory_map.py
+@@ -300,6 +300,7 @@ int run_fallback(EFI_MEMORY_REGION_DESCRIPTOR *out_desc, uint8_t *out_count) {
+     lib = work / 'mm.dylib'
+     subprocess.run([
+         'clang', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined', '-fno-sanitize-recover=all',
++        '-DSHENG_RD_MAILBOX_ADDR=0',
+         *extra_cflags, '-shared', '-fPIC', '-I', str(work), '-I', str(MM_DIR), str(harness), '-o', str(lib)
+     ], check=True)
+     return ctypes.CDLL(str(lib))
+diff --git a/Platforms/Xiaomi/shengPkg/Library/ShengPlatformSecLib/ShengPlatformSecLib.c b/Platforms/Xiaomi/shengPkg/Library/ShengPlatformSecLib/ShengPlatformSecLib.c
+index 6dd61642..5e389e7b 100644
+--- a/Platforms/Xiaomi/shengPkg/Library/ShengPlatformSecLib/ShengPlatformSecLib.c
++++ b/Platforms/Xiaomi/shengPkg/Library/ShengPlatformSecLib/ShengPlatformSecLib.c
+@@ -10,20 +10,9 @@ extern UINT64 gSecEntryArg0;
+ VOID
+ PlatformInitialize (VOID)
+ {
+-  struct br_arbiter Arbiter = {
+-    (volatile uint32_t *)(UINTN)0xc400000,
+-    (volatile uint32_t *)(UINTN)0xc42d000, 0
+-  };
+-  struct br_found Found;
+   uint8_t Before = 0xff, After = 0xff;
+-  INTN Mark = br_find (&Arbiter, &Found);
+-  if (Mark == 0 && Found.owner == Arbiter.ee) {
+-    Mark = br_set_bootloader ((volatile uint32_t *)(UINTN)0xc440000,
+-                             (volatile uint32_t *)(UINTN)0xc500000,
+-                             &Arbiter, Found.apid, &Before, &After);
+-  } else if (Mark == 0) {
+-    Mark = -1;
+-  }
++  // Do not persist PMIC SDAM 0x48 = 2 (bootloader) across normal power-off/on.
++  INTN Mark = 0;
+   INT64 Status = ShengWatchdogCall (BR_WDT_STATUS, 0, 0);
+   INT64 Set = -1, Enable = -1;
+   if (Mark == 0 && Status == 0) {
