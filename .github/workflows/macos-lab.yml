@@ -135,12 +135,16 @@ jobs:
           DEVELOPER_DIR="$XCODE_DEV" xcodebuild -version
           DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Seed fingerprint
+        id: seed
+        run: echo "key=$(shasum -a 256 device/scripts/make-macos-data-seed-sheng.py | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
       - name: Restore build inputs
         id: build-cache
         uses: actions/cache/restore@v4
         with:
-          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-
+          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ steps.seed.outputs.key }}-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ steps.seed.outputs.key }}-${{ runner.os }}-
           path: |
             UniXNU/out/feeds
             NativeMetal/target
@@ -298,7 +302,7 @@ jobs:
         if: always() && steps.build-images.outcome == 'success' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-${{ github.run_id }}
+          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ steps.seed.outputs.key }}-${{ runner.os }}-${{ github.run_id }}
           path: |
             UniXNU/out/feeds
             NativeMetal/target
