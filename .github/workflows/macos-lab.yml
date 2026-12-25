@@ -231,13 +231,7 @@ jobs:
       - name: Build images
         id: build-images
         working-directory: device
-        env:
-          WIFI_JOIN_CONTENT: ${{ secrets.UNIXNU_WIFI_JOIN }}
         run: |
-          if [ -n "$WIFI_JOIN_CONTENT" ]; then
-            printf '%s\n' "$WIFI_JOIN_CONTENT" > ../wifi-join.txt
-            export UNIXNU_WIFI_JOIN="$PWD/../wifi-join.txt"
-          fi
           scripts/package.sh \
             --os macos-27 \
             --page-size "${{ inputs.page_size }}" \
