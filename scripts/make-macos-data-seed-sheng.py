@@ -300,6 +300,17 @@ for i in 1 2 3 4 5; do
   /usr/bin/killall ScreenSaverEngine 2>/dev/null
   sleep 4
 done
+SSH_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMnzYI72OkCYw5dwEWxo6PWxPfNRekBM8sQC1x2I2LN6 unixnu@sheng-macos"
+HOME_DIR=/Users/unixnu
+/bin/mkdir -p "$HOME_DIR/.ssh"
+/bin/touch "$HOME_DIR/.ssh/authorized_keys"
+/bin/grep -Fqx "$SSH_KEY" "$HOME_DIR/.ssh/authorized_keys" || /bin/echo "$SSH_KEY" >> "$HOME_DIR/.ssh/authorized_keys"
+/usr/sbin/chown -R unixnu:staff "$HOME_DIR/.ssh"
+/bin/chmod 700 "$HOME_DIR/.ssh"
+/bin/chmod 600 "$HOME_DIR/.ssh/authorized_keys"
+/bin/launchctl enable system/com.openssh.sshd
+/bin/launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null || :
+/bin/echo "ssh remote login configured"
 echo "unixnu bringup done"
 """
 
