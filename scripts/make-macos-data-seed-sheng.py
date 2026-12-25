@@ -331,6 +331,14 @@ def add_bringup(mount):
     }
     write_root(mount / 'Library/LaunchDaemons/com.unixnu.bringup.plist',
                plistlib.dumps(plist, fmt=plistlib.FMT_XML), 0o644)
+    keepawake = {
+        'Label': 'com.unixnu.keepawake',
+        'RunAtLoad': True,
+        'KeepAlive': True,
+        'ProgramArguments': ['/usr/bin/caffeinate', '-dims'],
+    }
+    write_root(mount / 'Library/LaunchDaemons/com.unixnu.keepawake.plist',
+               plistlib.dumps(keepawake, fmt=plistlib.FMT_XML), 0o644)
 
 
 def fletcher64(data):
