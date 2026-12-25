@@ -290,7 +290,7 @@ def add_auto_login(mount, name, password):
 BRINGUP_SCRIPT = r"""#!/bin/sh
 exec >>/private/var/log/unixnu-bringup.log 2>&1
 echo "unixnu bringup $(date)"
-/usr/bin/pmset -a sleep 0 displaysleep 0 disksleep 0 powernap 0 disablesleep 1
+/usr/bin/pmset -a sleep 0 displaysleep 0 disksleep 0 powernap 0 disablesleep 0
 # Keep-awake is held by com.unixnu.keepawake (KeepAlive caffeinate -dims).
 /usr/sbin/sysadminctl -screenLock off -password __UNIXNU_ACCOUNT_PASSWORD__ 2>/dev/null || :
 /usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUserScreenLocked -bool false
