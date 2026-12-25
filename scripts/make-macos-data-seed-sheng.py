@@ -279,6 +279,9 @@ def add_auto_login(mount, name, password):
     path = mount / LOGINWINDOW_PREFS
     prefs = plistlib.loads(path.read_bytes()) if path.is_file() else {}
     prefs['autoLoginUser'] = name
+    # Do not present the loginwindow lock screen after automatic login; the user can reach macOS without typing a password.
+    prefs['autoLoginUserScreenLocked'] = False
+    prefs.pop('DisableFDEAutoLogin', None)
     write_root(path, plistlib.dumps(prefs, fmt=plistlib.FMT_BINARY), 0o644)
     write_root(mount / KCPASSWORD, kcpassword(password), 0o600)
 
@@ -288,34 +291,33 @@ exec >>/private/var/log/unixnu-bringup.log 2>&1
 echo "unixnu bringup $(date)"
 /usr/bin/pmset -a sleep 0 displaysleep 0 disksleep 0 powernap 0 disablesleep 1
 /bin/ps -axo comm | /usr/bin/grep -q caffeinate || /usr/bin/caffeinate -dims &
-/usr/bin/sysadminctl -screenLock off -password password
-for i in 1 2 3 4 5; do
-  /usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.screensaver askForPassword -int 0
-  /usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.screensaver askForPasswordDelay -int 0
-  /usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.universalaccess keyboardAccess -int 1
-  /usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.universalaccess KeyboardAccess -int 1
-  /usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.universalaccess slowKey -int 0
-  /usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.universalaccess useKeyboardAccess -int 1
-  /usr/bin/sudo -u unixnu /usr/bin/defaults -currentHost write com.apple.universalaccess KeyboardAccess -int 1
-  /usr/bin/killall ScreenSaverEngine 2>/dev/null
-  sleep 4
-done
+/usr/sbin/sysadminctl -screenLock off -password password 2>/dev/null || :
+/usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUserScreenLocked -bool false
+/usr/bin/defaults delete /Library/Preferences/com.apple.loginwindow DisableFDEAutoLogin 2>/dev/null || :
+/usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.screensaver askForPassword -int 0
+/usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.screensaver askForPasswordDelay -int 0
+/usr/bin/killall ScreenSaverEngine 2>/dev/null || :
+# CoreBrightness may leave the panel at zero on a cold boot; restore a usable level through the backlight service.
+/usr/bin/osascript -l JavaScript -e 'ObjC.import("IOKit"); ObjC.import("CoreFoundation"); var s=$.IOServiceGetMatchingService(0, $.IOServiceNameMatching("AppleARMBacklight")); if(s){$.IORegistryEntrySetCFProperty(s, $.CFStringCreateWithCString(null,"brightness",0x08000100), 1200);}' 2>/dev/null || :
 SSH_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMnzYI72OkCYw5dwEWxo6PWxPfNRekBM8sQC1x2I2LN6 unixnu@sheng-macos"
 HOME_DIR=/Users/unixnu
 /bin/mkdir -p "$HOME_DIR/.ssh"
-/bin/touch "$HOME_DIR/.ssh/authorized_keys"
-/bin/grep -Fqx "$SSH_KEY" "$HOME_DIR/.ssh/authorized_keys" || /bin/echo "$SSH_KEY" >> "$HOME_DIR/.ssh/authorized_keys"
+/usr/bin/touch "$HOME_DIR/.ssh/authorized_keys"
+/usr/bin/grep -Fqx "$SSH_KEY" "$HOME_DIR/.ssh/authorized_keys" || /bin/echo "$SSH_KEY" >> "$HOME_DIR/.ssh/authorized_keys"
 /usr/sbin/chown -R unixnu:staff "$HOME_DIR/.ssh"
 /bin/chmod 700 "$HOME_DIR/.ssh"
 /bin/chmod 600 "$HOME_DIR/.ssh/authorized_keys"
 /bin/launchctl enable system/com.openssh.sshd
 /bin/launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null || :
+# The RTC can be stale after boot; enable network time so it corrects itself once Wi-Fi joins.
+/usr/sbin/systemsetup -setnetworktimeserver time.apple.com >/dev/null 2>&1 || :
+/usr/sbin/systemsetup -setusingnetworktime on >/dev/null 2>&1 || :
 /bin/echo "ssh remote login configured"
 echo "unixnu bringup done"
 """
 
 def add_bringup(mount):
-    """Seed extra: LaunchDaemon that disables sleep/lock and enables the on-screen keyboard on every boot."""
+    """Seed extra: LaunchDaemon that disables sleep/lock, restores backlight, syncs time and enables sshd on every boot."""
     plist = {
         'Label': 'com.unixnu.bringup',
         'RunAtLoad': True,
