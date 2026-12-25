@@ -1154,6 +1154,40 @@ void serve() {
     }
 }
 
+// A magnetic cover has no keyboard controller: keep serving the lid and tablet-mode hall sensors after the keyboard
+// controller fails to come up, so closing the cover still darkens the panel and the touchscreen stays off.
+void serveHallOnly() {
+    Keyboard *kb = gKb;
+    kb->hallPoll = nowMs() + kHallPollMs;
+    for (;;) {
+        const uint32_t hall = __atomic_load_n(&kb->hallIrqs, __ATOMIC_ACQUIRE);
+        if (hall != kb->hallSeen) {
+            kb->hallSeen = hall;
+            kb->hallPending = true;
+            kb->hallDue = nowMs() + kDebounceMs;
+            native_keyboard_stats[9] = (native_keyboard_stats[9] & 3) | (int32_t)(hall << 8);
+        }
+        const uint64_t now = nowMs();
+        if ((kb->hallPending && now >= kb->hallDue) || (!kb->hallPending && now >= kb->hallPoll)) {
+            kb->hallPending = false;
+            readHall();
+            kb->hallPoll = nowMs() + kHallPollMs;
+        }
+        const uint32_t blankReq = __atomic_load_n(&kb->blankRequests, __ATOMIC_ACQUIRE);
+        if (blankReq != kb->blankSeen) {
+            kb->blankSeen = blankReq;
+            readHall();
+        }
+        const uint64_t due = kb->hallPending ? kb->hallDue : kb->hallPoll;
+        const uint64_t current = nowMs();
+        assert_wait_deadline((event_t)&gWake, THREAD_UNINT, deadlineMs(due > current ? (uint32_t)(due - current) : 1));
+        if (kb->hallSeen != __atomic_load_n(&kb->hallIrqs, __ATOMIC_ACQUIRE) ||
+            kb->blankSeen != __atomic_load_n(&kb->blankRequests, __ATOMIC_ACQUIRE))
+            clear_wait(current_thread(), THREAD_AWAKENED);
+        else thread_block(THREAD_CONTINUE_NULL);
+    }
+}
+
 void keyboardThread(void *, wait_result_t) {
     thread_set_thread_name(current_thread(), "keyboard");
     Keyboard *kb = gKb;
@@ -1204,8 +1238,12 @@ void keyboardThread(void *, wait_result_t) {
         break;
     }
     if (!ready) {
-        IOLog("sheng keyboard: init gave up after 4 attempts (stage %d, detail %d, i2c failures %d, last i2c error 0x%x)\n",
+        IOLog("sheng keyboard: init gave up after 4 attempts (stage %d, detail %d, i2c failures %d, last i2c error 0x%x); "
+              "serving the hall sensors only\n",
               native_keyboard_stats[0], native_keyboard_stats[1], native_keyboard_stats[11], native_keyboard_stats[13]);
+        native_keyboard_stats[10] = kb->inputEnabled;
+        publishLid(kb->lid, kb->lid);
+        serveHallOnly();
         return;
     }
     sheng_keyboard_cover_output_sink(ledRequest, nullptr);
