@@ -337,7 +337,7 @@ def add_bringup(mount, password=None):
         'Label': 'com.unixnu.keepawake',
         'RunAtLoad': True,
         'KeepAlive': True,
-        'ProgramArguments': ['/usr/bin/caffeinate', '-dims'],
+        'ProgramArguments': ['/usr/bin/caffeinate', '-dim'],
     }
     write_root(mount / 'Library/LaunchDaemons/com.unixnu.keepawake.plist',
                plistlib.dumps(keepawake, fmt=plistlib.FMT_XML), 0o644)
