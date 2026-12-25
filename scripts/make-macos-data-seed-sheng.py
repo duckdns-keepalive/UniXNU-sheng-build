@@ -41,6 +41,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import stat
 import struct
 import subprocess
@@ -291,7 +292,7 @@ exec >>/private/var/log/unixnu-bringup.log 2>&1
 echo "unixnu bringup $(date)"
 /usr/bin/pmset -a sleep 0 displaysleep 0 disksleep 0 powernap 0 disablesleep 1
 # Keep-awake is held by com.unixnu.keepawake (KeepAlive caffeinate -dims).
-/usr/sbin/sysadminctl -screenLock off -password password 2>/dev/null || :
+/usr/sbin/sysadminctl -screenLock off -password __UNIXNU_ACCOUNT_PASSWORD__ 2>/dev/null || :
 /usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUserScreenLocked -bool false
 /usr/bin/defaults delete /Library/Preferences/com.apple.loginwindow DisableFDEAutoLogin 2>/dev/null || :
 /usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.screensaver askForPassword -int 0
@@ -319,13 +320,14 @@ HOME_DIR=/Users/unixnu
 echo "unixnu bringup done"
 """
 
-def add_bringup(mount):
+def add_bringup(mount, password=None):
     """Seed extra: LaunchDaemon that disables sleep/lock, restores backlight, syncs time and enables sshd on every boot."""
+    script = BRINGUP_SCRIPT.replace('__UNIXNU_ACCOUNT_PASSWORD__', shlex.quote(password or 'password'))
     plist = {
         'Label': 'com.unixnu.bringup',
         'RunAtLoad': True,
         'KeepAlive': False,
-        'ProgramArguments': ['/bin/sh', '-c', BRINGUP_SCRIPT],
+        'ProgramArguments': ['/bin/sh', '-c', script],
         'StandardOutPath': '/private/var/log/unixnu-bringup.out',
         'StandardErrorPath': '/private/var/log/unixnu-bringup.err',
     }
@@ -458,7 +460,7 @@ def build(parser, args, os_mount):
                 add_keyboard_types(scratch, args.keyboard_type)
             if args.auto_login:
                 add_auto_login(scratch, *args.user.split(':', 1))
-            add_bringup(scratch)
+            add_bringup(scratch, args.user.split(':', 1)[1] if args.user else None)
             remove_volume_logs(scratch)
             with new_volume(raw, '512m') as mount:
                 subprocess.run(['ditto', scratch, mount], check=True)
