@@ -317,6 +317,12 @@ HOME_DIR=/Users/unixnu
 # Wake the display wrangler and refresh brightness once WindowServer is up.
 /bin/sleep 6
 /usr/bin/osascript -l JavaScript -e 'ObjC.import("IOKit"); ObjC.import("CoreFoundation"); var w=$.IOServiceGetMatchingService(0,$.IOServiceNameMatching("IODisplayWrangler")); if(w){$.IORegistryEntrySetCFProperty(w,$.CFStringCreateWithCString(null,"Activity",0x08000100),2);} var s=$.IOServiceGetMatchingService(0,$.IOServiceNameMatching("AppleARMBacklight")); if(s){$.IORegistryEntrySetCFProperty(s,$.CFStringCreateWithCString(null,"brightness",0x08000100),1600);}' 2>/dev/null || :
+# A first boot after seed reset rewrites autoLoginUserScreenLocked to true and pops the keyboard identification prompt; keep re-applying for 30s.
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  /usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUserScreenLocked -bool false
+  /usr/bin/killall KeyboardSetupAssistant 2>/dev/null || :
+  /bin/sleep 3
+done
 echo "unixnu bringup done"
 """
 
