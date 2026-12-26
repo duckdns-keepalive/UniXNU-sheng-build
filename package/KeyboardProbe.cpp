@@ -673,6 +673,8 @@ void readHall() {
     const bool wasLid = kb->lid;
     kb->lid = !level(PinLid);
     kb->tablet = !level(PinTablet);
+    // A cover folded behind the tablet trips both hall sensors (tablet mode): the screen is uncovered, so the lid is not closed.
+    if (kb->tablet) kb->lid = false;
     native_keyboard_stats[9] = (native_keyboard_stats[9] & ~3) | (kb->lid ? 1 : 0) | (kb->tablet ? 2 : 0);
     publishLid(kb->lid, kb->lid != wasLid);
     const bool enabled = !kb->lid && !kb->tablet && !screenExplicitlyBlanked();
@@ -1202,6 +1204,8 @@ void keyboardThread(void *, wait_result_t) {
     // The hall state before the cover can attach.
     kb->lid = !level(PinLid);
     kb->tablet = !level(PinTablet);
+    // A cover folded behind the tablet trips both hall sensors (tablet mode): the screen is uncovered, so the lid is not closed.
+    if (kb->tablet) kb->lid = false;
     kb->inputEnabled = !kb->lid && !kb->tablet;
     native_keyboard_stats[9] = (kb->lid ? 1 : 0) | (kb->tablet ? 2 : 0);
     native_keyboard_stats[10] = kb->inputEnabled;
