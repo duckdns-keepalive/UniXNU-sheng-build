@@ -142,6 +142,11 @@ jobs:
           path: uefi-sheng
           submodules: false
 
+      - name: fix script permissions
+        working-directory: device
+        run: |
+          find scripts -type f \( -name '*.sh' -o -name '*.py' \) -exec chmod +x {} +
+
       - name: select Xcode
         run: |
           XCODE_DEV=""
