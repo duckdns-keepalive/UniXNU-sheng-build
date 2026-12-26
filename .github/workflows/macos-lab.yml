@@ -91,6 +91,8 @@ jobs:
       - name: Check out device sources
         uses: actions/checkout@v4
         with:
+          repository: UniXNU/UniXNU-sheng
+          ref: v1.0.0
           path: device
           submodules: recursive
       - name: Check out core sources
